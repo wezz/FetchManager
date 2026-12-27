@@ -46,6 +46,9 @@ _Note that the option fetchoptions is passed down directly to fetch._<br/>
 If a key is set then the "signal" will be stored and if another request is being sent with an identical key, the current request will be aborted.
 So if you're doing requests related to a users input (typing in an input field) and sending a request per input, this would stop all the old requests and only deliver the last request made as to stop race conditions.
 
+When a newer request aborts an older one, the promise of the older one stays pending.
+Without a key, requests are not aborted. The full url is used as the key then, so every url is a request of its own.
+
 ### Url
 
 This is the URL you wish to fetch, without parameters

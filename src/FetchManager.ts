@@ -80,7 +80,6 @@ export default class FetchManager {
           typeof reqobj["abortcontroller"]["abort"] === "function"
         ) {
           reqobj["abortcontroller"].abort();
-          reqobj["abortcontroller"] = new AbortController();
           console.info("Previous request was cancelled", reqobj);
           this.debug(reqobj.debug, "Previous request was cancelled", reqobj);
           reqobj.active = false;
@@ -90,14 +89,22 @@ export default class FetchManager {
       }
     }
     if (options.url !== reqobj.url) {
-      if (
-        typeof reqobj["abortcontroller"] !== "undefined" &&
-        reqobj["abortcontroller"] &&
-        typeof reqobj["abortcontroller"]["signal"] !== "undefined"
-      ) {
-        options["signal"] = reqobj["abortcontroller"]["signal"];
+      // Only requests with a key replace each other
+      const abortcontroller =
+        options.key && typeof window["AbortController"] === "function"
+          ? new AbortController()
+          : null;
+      const signal = fetchoptions.signal;
+      if (abortcontroller) {
+        // Older browsers without AbortSignal.any only use the caller's signal
+        fetchoptions.signal = signal
+          ? (AbortSignal.any?.([signal, abortcontroller.signal]) ?? signal)
+          : abortcontroller.signal;
       }
 
+      reqobj["abortcontroller"] = abortcontroller;
+      // Only the newest request of a key is delivered
+      const replaced = () => reqobj["abortcontroller"] !== abortcontroller;
       reqobj.url = this.CompileUrl(options);
       reqobj.active = true;
       reqobj.promise = new Promise(async (resolve, reject) => {
@@ -127,6 +134,7 @@ export default class FetchManager {
               response = await fetch(reqobj.url, fetchoptions);
               this.debug(reqobj.debug, "Responses object from fetch", response);
             }
+            if (replaced()) return;
             reqobj.active = false;
             const requestContentType = (
               ((fetchoptions.headers ?? ("" as any))["Content-Type"] ??
@@ -139,11 +147,16 @@ export default class FetchManager {
 
             if (reqobj.cache.usecache) {
               await this.saveResponseToCache(reqobj);
+              if (replaced()) return;
             }
 
             resolve(reqobj.result.clone());
           } catch (err) {
-            reqobj.active = false;
+            if (!replaced()) {
+              reqobj.active = false;
+            } else if (!signal?.aborted) {
+              return;
+            }
 
             console.error(err);
             reject(reqobj);
@@ -195,10 +208,7 @@ export default class FetchManager {
         finished: false,
         result: null,
         promise: null,
-        abortcontroller:
-          typeof window["AbortController"] === "function"
-            ? new AbortController()
-            : null,
+        abortcontroller: null,
         delaytimer: null,
         debug: options?.debug ?? false,
       };
