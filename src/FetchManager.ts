@@ -145,7 +145,13 @@ export default class FetchManager {
           } catch (err) {
             reqobj.active = false;
 
-            console.error(err);
+            // An aborted request is not an error, but one that timed out is
+            const reason = fetchoptions.signal?.reason;
+            const aborted =
+              err === reason || (err as Error)?.name === "AbortError";
+            if (!aborted || reason?.name === "TimeoutError") {
+              console.error(err);
+            }
             reject(reqobj);
           }
         }, delay);
